@@ -64,6 +64,22 @@ Claude Code auto‑discovers the skill from its `SKILL.md` description and loads
 it when a security‑review task comes up. You can also invoke it explicitly:
 `/defensive-security-review`.
 
+## Continuous scanning (CI)
+
+This repo ships a GitHub Actions workflow at
+[`.github/workflows/security.yml`](.github/workflows/security.yml) that runs on
+every push/PR (and weekly) and **doubles as a drop-in template** for your own
+projects:
+
+- **Semgrep** — SAST (`p/security-audit`) + secret scan (`p/secrets`); a finding
+  fails the build. SARIF is uploaded as a build artifact.
+- **npm audit** — fails on `high`/`critical` advisories; auto-skips when the repo
+  has no `package.json`.
+
+Actions are pinned by commit SHA (as the hardening baseline recommends). To use
+it elsewhere, copy `security.yml` into your project's `.github/workflows/` and
+delete this repo's `.semgrepignore` (it only exempts the skill's teaching docs).
+
 ## Structure
 
 ```

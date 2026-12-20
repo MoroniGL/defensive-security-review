@@ -1,0 +1,7 @@
+# This repository is documentation for a security-review skill. Its reference
+# files deliberately contain example vulnerable code and secret-shaped regexes
+# (e.g. an example AWS key *format*) for teaching — not real code or secrets.
+# Exclude the skill docs so this repo's own CI stays green.
+# When you copy security.yml into a real project, delete this file (or replace
+# it with your project's own ignores).
+defensive-security-review/
