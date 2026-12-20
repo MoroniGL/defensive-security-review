@@ -4,6 +4,22 @@ One entry per class. Shape: **Source → Sink · Safe vs. Dangerous API ·
 Detect · Fix · Validate.** The "Dangerous" column is what an attacker greps
 for; the "Safe" column is what your fix should look like.
 
+The greps are review aids, not proofs: they are line-based, so they miss
+multi-line constructs (that's what Semgrep is for) and every hit still needs
+the source → sink trace before it becomes a finding.
+
+**Contents**
+1. SQL / NoSQL injection · 2. OS command injection · 3. SSRF · 4. SSTI ·
+5. XXE · 6. Path traversal · 7. Prototype pollution · 8. Insecure
+deserialization · 9. IDOR · 10. Broken authentication · 11. XSS ·
+12. ReDoS · 13. Sensitive information disclosure · 14. CSRF, CORS & open
+redirect · 15. Vulnerable components · Quick source → sink reference
+
+More classes (file upload, race conditions, mass assignment, BFLA, JWT/OAuth/
+SAML/MFA, cache poisoning, smuggling, GraphQL, WebSocket, business logic,
+crypto) are in `web-advanced.md`; CI/CD and dependency-supply-chain attacks are
+in `cicd-and-supply-chain.md`.
+
 ---
 
 ## 1. SQL / NoSQL injection (CWE-89)
@@ -27,7 +43,9 @@ query string.
 semgrep --config p/sql-injection .
 grep -rnE 'ORDER BY.*\$|LIMIT.*\$|GROUP BY.*\$' .   # identifiers never parameterize
 grep -rnE '\.raw\(|\.extra\(|queryRawUnsafe|executeQuery\(.*\+' .
-grep -rnE 'execute\s*\(\s*f["'\'']|execute\s*\([^,]*%' .   # f-string / %-format sinks
+# f-string, %-format, + concat, or .format() building the query string.
+# (A parameterized call like execute("... %s", (x,)) correctly does NOT match.)
+grep -rnE "execute\s*\(\s*(f[\"']|[\"'][^\"']*[\"']\s*(%|\+|\.format\())" .
 ```
 **Fix:** Parameterized queries / bound params everywhere — *values are data,
 never string-concatenated*. ORMs parameterize values but **not identifiers**
@@ -225,6 +243,7 @@ tokens; short-lived, revocable sessions. Use a vetted auth library — don't
 hand-roll crypto.
 **Validate:** forged/`alg:none` token → rejected; brute force → throttled;
 tampered role claim → ignored; session id changes after login.
+Deeper JWT, OAuth/OIDC, SAML, and MFA attacks are in `web-advanced.md` §5–§8.
 
 ---
 
@@ -279,7 +298,8 @@ served publicly; PII/tokens in logs; detailed error messages distinguishing
 "user exists" vs "wrong password".
 **Detect:**
 ```bash
-gitleaks detect --no-git || trufflehog filesystem .
+gitleaks dir .        # working tree   (gitleaks >= 8.19; older: gitleaks detect --no-git)
+gitleaks git .        # full git history — a secret deleted later is still leaked
 grep -rnE 'DEBUG ?= ?True|NODE_ENV.*dev|printStackTrace|console\.log\(.*(token|password|secret)' .
 grep -rnE 'AKIA[0-9A-Z]{16}|-----BEGIN .*PRIVATE KEY|password ?=|api[_-]?key' .
 ```
@@ -292,7 +312,7 @@ server; strip source maps from prod.
 
 ---
 
-## 14. CSRF & trust-boundary issues (CWE-352)
+## 14. CSRF, CORS & open redirect — trust-boundary issues (CWE-352, CWE-942, CWE-601)
 
 **Review for:** state-changing requests (POST/PUT/DELETE) without anti-CSRF
 tokens or `SameSite` cookies; CORS reflecting `Origin` with
@@ -308,6 +328,8 @@ derive identity from the session, not client headers; redirect only to
 allowlisted/relative paths.
 **Validate:** cross-site POST without token → rejected; `Origin: evil.com` →
 not reflected; `?next=//evil.com` → not followed.
+Host-header poisoning, CRLF injection, and `X-Forwarded-*` spoofing are in
+`web-advanced.md` §9.
 
 ---
 
@@ -318,10 +340,11 @@ lockfile drift; typosquatted or recently-hijacked packages; `postinstall`
 scripts; unverified build/CI inputs.
 **Detect:**
 ```bash
-npm audit --omit=dev            # or: pnpm audit / yarn npm audit
-pip-audit                       # Python
-govulncheck ./...               # Go
-# plus: osv-scanner -r .  (multi-ecosystem)
+osv-scanner scan source -r .    # every ecosystem's lockfiles/manifests at once
+npm audit --omit=dev            # Node (or: pnpm audit / yarn npm audit)
+pip-audit -r requirements.txt   # Python — bare `pip-audit` audits the *current
+                                #   environment*, not your project's dependencies
+govulncheck ./...               # Go (reports only vulns your code can reach)
 ```
 **Fix:** Pin versions and commit lockfiles; patch/upgrade known-vuln deps;
 enable Dependabot/Renovate; verify integrity hashes; minimize dependency count;
@@ -329,6 +352,8 @@ review `postinstall` of new packages; use SBOM + scanning in CI; pin GitHub
 Actions by commit SHA.
 **Validate:** CI fails the build on a new high/critical advisory; lockfile is
 committed and reproducible.
+Dependency confusion, CI/CD pipeline attacks, and build provenance are in
+`cicd-and-supply-chain.md`.
 
 ---
 

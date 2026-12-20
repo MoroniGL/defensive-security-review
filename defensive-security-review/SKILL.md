@@ -1,152 +1,166 @@
 ---
 name: defensive-security-review
 description: >-
-  Defensive security review and hardening of web applications and AI/LLM
-  features. Use when asked to security-review, audit, harden, or threat-model
-  code, an endpoint, a PR, or a repo; to find or fix a vulnerability class
-  (SQL/NoSQL injection, command injection, SSRF, SSTI, XXE, path traversal,
-  prototype pollution, insecure deserialization, IDOR, broken auth, XSS /
-  improper output handling, ReDoS, secrets exposure, supply chain); or to
-  defend an LLM feature against prompt injection, system-prompt leakage,
-  excessive agency, insecure output handling, RAG/embedding poisoning, model
-  extraction, or cost/DoS abuse. Mirrors how an autonomous red-team agent
-  hunts, inverted for finding and fixing. Does NOT attack live systems.
+  Defensive security review that finds, fixes, and reports vulnerabilities in
+  a web app, API, repo, or PR you are authorized to change. Use it whenever
+  someone asks to security-review, audit, harden, or threat-model a site or
+  application, to find and fix its security flaws and write a report of what
+  was found and fixed (e.g. "revise a segurança deste site", "encontre e
+  corrija as falhas", "relatório de segurança"), or to check one class:
+  injection (SQL, NoSQL, command, template, XXE), SSRF, path traversal, file
+  upload, deserialization, IDOR/BFLA, auth, JWT/OAuth/SAML, XSS, CSRF/CORS,
+  race conditions, mass assignment, cache poisoning, request smuggling,
+  GraphQL/WebSocket, crypto misuse, secrets, vulnerable dependencies, CI/CD and
+  GitHub Actions injection, or LLM risks such as prompt injection, excessive
+  agency and RAG poisoning. Mirrors how autonomous red-team agents hunt,
+  inverted to fix. Prefer it over a diff-only review when the whole app should
+  be fixed and reported. Never attacks live systems.
+license: MIT
 metadata:
-  version: 1
-  when_to_use: "security review audit harden threat model vulnerability owasp sqli ssrf xss idor auth prompt injection llm defense fix patch"
+  version: "2"
 ---
 
 # Defensive Security Review
 
-This skill turns an attacker's catalog into a defender's checklist. For each
-vulnerability class an offensive red-team agent hunts, it tells you **where the
-bug lives (source → sink), how to spot it in code, how to fix it, and how to
-prove the fix holds.** It is for reviewing and hardening code you are
-authorized to work on — it never probes or attacks a live third-party system.
+This skill turns an attacker's catalog into a defender's checklist. It mirrors
+how an autonomous red-team agent hunts (recon → vulnerability research →
+exploitation → chaining) and runs each step backwards: for every vulnerability
+class such an agent goes after, it tells you **where the bug lives (source →
+sink), how to spot it in code, how to fix it, and how to prove the fix holds.**
 
-## Operating mode — review → find → fix → report
+It is for code you are authorized to review and change. It reads code and
+reasons about weaknesses; it never probes or attacks a live third-party system.
+
+## Operating mode — review → find → fix → prove → report
 
 When invoked on a site, app, repo, or PR ("use the security skill to review
-this and fix the flaws"), run the full lifecycle and end with a written report:
+this, fix the flaws, and write a report"), run the whole lifecycle:
 
-1. **Scope & authorize.** Confirm you may review/modify this code. Identify the
-   stack, entry points, and attack surface (see "Running a full defensive
-   review" in `references/attack-chains-and-hardening.md`).
-2. **Find.** Static pass (SAST + dep + secret scanners) → taint pass per
-   vulnerability class → chain pass. Record each candidate as a finding.
-3. **Verify.** Confirm the source is reachable and untrusted and the sink is
-   really dangerous before calling a finding real. Keep **confirmed /
-   false-positive / needs-verification** distinct — don't report noise as bugs.
-4. **Fix.** Apply the structural fix (safe API > hand-rolled sanitizer) for each
-   confirmed finding. Prefer the smallest change that removes the class.
-5. **Prove.** Add a regression test that sends the hostile input and asserts the
-   safe outcome, plus a negative control. A fix with no test is a draft.
-6. **Report.** Produce `SECURITY-REVIEW.md` (format below) summarizing what was
-   found, its severity and impact, what was fixed and how it was proven, and
-   what remains (accepted risk / needs owner decision / out of scope).
+1. **Scope & map.** Confirm you may modify this code. Identify the stack, entry
+   points (routes, handlers, webhooks, queue consumers, CLI, GraphQL/WebSocket
+   endpoints, CI workflows), the auth model, data stores, outbound calls, and
+   any LLM/tool usage. Everything later traces from this map.
+2. **Find.** Run the scanners in *Detection toolkit*, then a taint pass per
+   vulnerability class using the references, then a chain pass. Record each
+   candidate.
+3. **Verify.** Before calling a candidate real, confirm the source is reachable
+   and attacker-controlled and the sink is actually dangerous in context.
+   Scanners over-report; a finding you can't trace end to end is
+   *needs-verification*, not *confirmed*. This is what keeps the report
+   trustworthy.
+4. **Fix.** Apply the structural fix for each confirmed finding — a safe API,
+   an allowlist, a server-side authorization check — rather than a hand-rolled
+   sanitizer, which is exactly what attackers learn to bypass. Make the
+   smallest change that removes the class, on a branch, so the owner reviews
+   the diff.
+5. **Prove.** Add a regression test per fix that sends the hostile input and
+   asserts the safe outcome, plus a negative control showing legitimate input
+   still works. Run the existing test suite so the fix doesn't break the app.
+6. **Prevent regressions.** If the project has no security CI, offer to add
+   `assets/security-ci.yml` to its `.github/workflows/` (Semgrep, npm audit,
+   pip-audit, OSV-Scanner; actions pinned by SHA; each job skips cleanly when
+   there is nothing for it to scan).
+7. **Report.** Write `SECURITY-REVIEW.md` in the format below.
 
-Default to proposing fixes as a diff/PR the owner reviews; don't silently change
-security-sensitive behavior. If something can't be fixed safely without a
-product decision (e.g. removing a feature, breaking an API), flag it in the
-report rather than guessing.
+If something can't be fixed safely without a product decision (removing a
+feature, breaking a public API, rotating a production secret), don't guess —
+flag it in the report with the risk and the options. Rotating a leaked
+credential is always the owner's action; say so explicitly.
 
-### The report deliverable — `SECURITY-REVIEW.md`
+### The report — `SECURITY-REVIEW.md`
+
+Use this structure so owners can act on it and reviewers can audit it:
 
 ```markdown
 # Security Review — <target> (<date>)
 
 ## Summary
-<1–3 sentences: scope reviewed, N findings by severity, overall posture.>
+<Scope reviewed, findings by severity, overall posture — 1–3 sentences.>
 
-| Sev | Class (CWE) | Location | Status |
-|-----|-------------|----------|--------|
-| Critical | SQLi (CWE-89) | api/search.py:42 | fixed |
-| ...  | ...         | ...      | ... |
+| # | Severity | Class (CWE) | Location | Status |
+|---|----------|-------------|----------|--------|
+| 1 | Critical | SQL injection (CWE-89) | api/search.py:42 | fixed |
 
 ## Findings
-<Per finding, use the template in references/attack-chains-and-hardening.md:
- class+CWE, location, source, sink, impact (+ chain), status, fix, validation.>
+<One block per finding, using the template in
+ references/attack-chains-and-hardening.md: class + CWE, location, source,
+ sink, impact (and what it unlocks if chained), status, fix, validation.>
 
 ## What was fixed
-<Each fix: the change made and the regression test that proves it.>
+<Each change and the regression test that proves it.>
 
-## Remaining / recommendations
-<Not-fixed items with reason (accepted risk, needs decision, out of scope),
- plus baseline hardening gaps from the checklist.>
+## Remaining risk & recommendations
+<Items not fixed and why (needs decision, accepted risk, out of scope),
+ secrets the owner must rotate, and hardening-baseline gaps.>
 
 ## Scope & method
-<What was and wasn't reviewed; tools run; limitations.>
+<What was and wasn't reviewed, tools and versions run, limitations.>
 ```
 
-Rank by **reachability × impact**, not scanner score. Be honest: unverified
-claims and defense-in-depth gaps are not the same as confirmed exploitable bugs.
+Rank by **reachability × impact**: an unauthenticated source reaching RCE,
+account takeover, or other users' data is critical; the same bug behind admin
+auth is lower. Keep *confirmed*, *fixed*, *false-positive*, and
+*needs-verification* distinct — a report that inflates noise into findings
+teaches its readers to ignore it.
 
-## The method (same taint model the attackers use, run backwards)
+## The method — the attacker's taint model, run backwards
 
 An offensive agent traces untrusted input (a **source**) to a dangerous
-operation (a **sink**), then crafts a payload. You break that path. For every
-review, work the same four steps:
+operation (a **sink**) and crafts a payload. You break that path:
 
-1. **Enumerate sources** — every place untrusted input enters: query params,
-   path segments, request bodies, headers, cookies, JWT/claims, uploaded file
-   contents, webhook payloads, message-queue messages, data read back from the
-   DB (second-order), and — for LLM features — model output and retrieved
-   documents. Untrusted input is anything you did not generate yourself.
-2. **Trace to sinks** — follow each source to where it reaches a database
-   query, shell, file path, HTTP client, template, deserializer, DOM, regex,
-   or an LLM prompt / tool call.
-3. **Check the barrier** — is there a parameterization, an allowlist, an
-   authorization check, output encoding, or a sandbox *between* source and
-   sink? Prefer a structurally safe API over escaping/sanitizing by hand.
-4. **Prove it** — write or run a test that sends a hostile input and asserts
-   the safe outcome (query errors out as data, not SQL; path stays in the
-   jail; authz returns 403). A fix with no regression test is a draft.
+1. **Enumerate sources** — query params, path segments, bodies, headers,
+   cookies, JWT claims, uploaded files, webhooks, queue messages, values read
+   back from the DB (second-order), CI event fields (PR titles, branch names),
+   and for LLM features, model output and retrieved documents. Anything you
+   didn't generate yourself is untrusted.
+2. **Trace to sinks** — DB queries, shells, file paths, HTTP clients,
+   templates, deserializers, the DOM, regexes, response headers, CI `run:`
+   scripts, LLM prompts and tool calls.
+3. **Check the barrier** — parameterization, an allowlist, an authorization
+   check, output encoding, or a sandbox between source and sink. Structural
+   barriers beat escaping.
+4. **Prove it** — a test with hostile input that asserts the safe outcome.
 
-Classify honestly, the way a good report does: **confirmed** vuln, **fixed**,
-**false positive**, or **needs verification** — keep these distinct. Rank by
-real impact (reachable from an unauthenticated source? leads to RCE, account
-takeover, or data disclosure?), not by scanner severity alone.
+## Routing — load the reference for your lane
 
-## Routing — load the reference for your current lane
-
-Don't load everything at once. Pick the file matching what you're reviewing.
+Load only what the code in front of you needs; each file stands alone.
 
 | Reviewing… | Load |
 |---|---|
-| Classic web/app code (injection, SSRF, auth, access control, XSS, files, deps) | `references/web-vulnerabilities.md` |
-| Any feature that calls an LLM, builds prompts, uses RAG/embeddings, or gives a model tools | `references/ai-llm-threats.md` |
-| Combining several findings, or setting a baseline for a repo/PR | `references/attack-chains-and-hardening.md` |
+| Injection, SSRF, SSTI, XXE, path traversal, prototype pollution, deserialization, IDOR, auth basics, XSS, ReDoS, info disclosure, CSRF/CORS/open redirect | `references/web-vulnerabilities.md` |
+| File upload, race conditions, mass assignment, BFLA, JWT/OAuth/SAML/MFA, host header & CRLF, cache poisoning/deception, request smuggling & proxies, GraphQL, WebSocket, business logic, crypto, other injection sinks, client-side | `references/web-advanced.md` |
+| GitHub Actions and CI pipelines, CI secrets, dependency confusion, vulnerable dependencies, build provenance | `references/cicd-and-supply-chain.md` |
+| Anything that calls an LLM, builds prompts, uses RAG/embeddings, or gives a model tools | `references/ai-llm-threats.md` |
+| Chaining findings, the hardening baseline, the full review procedure, the per-finding template | `references/attack-chains-and-hardening.md` |
 
-Each class entry follows the same shape: **Source → Sink**, a **Safe vs.
-Dangerous API** table, **Detect** (grep/semgrep patterns for the review),
-**Fix**, and **Validate** (the test that proves it).
+Each class follows the same shape: **Source → Sink · Safe vs. Dangerous API ·
+Detect · Fix · Validate.**
 
 ## Detection toolkit
 
-Start with static analysis, then grep for the patterns scanners miss
-(dynamic SQL identifiers, second-order flows, `.raw(`/`.extra(`, custom
-sanitizers). Suggested baseline:
+Run scanners first, then use the references' greps for what scanners miss —
+dynamic SQL identifiers, second-order flows, authorization gaps, and logic
+bugs are all weak spots for SAST.
 
 ```bash
-# Multi-language SAST (install: pip install semgrep)
-semgrep --config p/default --config p/security-audit --sarif -o sast.sarif .
-# Dependency / known-CVE scan
-#   JS:  npm audit --omit=dev      Python: pip-audit      Go: govulncheck ./...
-# Secret scan
-#   gitleaks detect --no-git   (or trufflehog)
+semgrep scan --config p/default --config p/security-audit --config p/secrets .  # SAST + secrets
+osv-scanner scan source -r .       # known-vulnerable deps across every ecosystem's lockfiles
+npm audit --omit=dev               # Node
+pip-audit -r requirements.txt      # Python (or: pip-audit .  for a pyproject project)
+govulncheck ./...                  # Go, reachability-aware
+gitleaks git .                     # secrets in git history (gitleaks dir . for files only)
+zizmor .github/workflows/          # GitHub Actions: injection, permissions, unpinned actions
 ```
 
-Treat SAST output as leads, not verdicts: confirm the source is actually
-reachable and untrusted before filing, and confirm the sink is actually
-dangerous before dismissing. The high-signal greps in each reference catch the
-blind spots SAST misses.
+Treat scanner output as leads, not verdicts: confirm reachability before
+filing, and confirm the sink is safe before dismissing.
 
 ## Scope and ethics
 
 - Review and fix only systems you own or are explicitly authorized to work on.
-- This skill reads code and reasons about weaknesses; it does **not** launch
-  attacks, scan external hosts, or generate working exploits against live
-  targets. A minimal proof-of-concept against your own test environment, to
-  confirm a fix, is fine; weaponized payloads aimed at third parties are not.
-- Never commit real secrets, tokens, or captured credentials into test files
-  or reports.
+- Don't launch attacks, scan external hosts, or build weaponized exploits. A
+  minimal proof against your own local or test environment, to confirm a fix,
+  is fine.
+- Never put real secrets, tokens, or captured credentials into tests, reports,
+  or commits. If you find a live secret, report where it is and that it must be
+  rotated — don't copy its value.

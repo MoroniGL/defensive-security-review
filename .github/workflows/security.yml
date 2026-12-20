@@ -1,9 +1,14 @@
 name: security
 
-# Semgrep SAST + secret scan and npm audit.
-# Doubles as a drop-in template: copy this file into any project's
-# .github/workflows/ — the npm-audit job auto-skips when there is no
-# package.json, and Semgrep scans whatever source is present.
+# Security scanning for any repository:
+#   - Semgrep      SAST (p/security-audit) + committed secrets (p/secrets)
+#   - npm audit    high/critical advisories in Node dependencies
+#   - pip-audit    known vulnerabilities in Python requirements
+#   - OSV-Scanner  known vulnerabilities across every lockfile in the repo
+# Each job passes cleanly when there is nothing for it to scan, so this file can
+# be copied as-is into any project's .github/workflows/. Actions are pinned by
+# commit SHA, tool versions are pinned, the OSV-Scanner binary is checksum-
+# verified, and the token is read-only.
 
 on:
   push:
@@ -11,11 +16,17 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # Weekly, so newly-published advisories fail the build even without a push.
+    # Weekly, so newly published advisories fail the build even without a push.
     - cron: "17 4 * * 1"
 
 permissions:
   contents: read
+
+# A new push to a PR cancels that PR's stale run; scans of main and scheduled
+# scans always run to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   semgrep:
@@ -24,6 +35,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
@@ -31,7 +44,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Semgrep
-        run: pip install --disable-pip-version-check semgrep
+        run: pip install --disable-pip-version-check semgrep==1.190.0
 
       - name: Run Semgrep
         # --error makes a finding fail the job. Rules honor .semgrepignore.
@@ -57,6 +70,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
@@ -74,3 +89,71 @@ jobs:
           else
             echo "No package.json found — skipping npm audit (nothing to scan)."
           fi
+
+  pip-audit:
+    name: pip-audit (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: pip install --disable-pip-version-check pip-audit==2.10.1
+
+      - name: pip-audit (fail on known vulnerabilities)
+        shell: bash
+        run: |
+          mapfile -t reqs < <(find . -type f -name 'requirements*.txt' \
+            -not -path './.git/*' -not -path '*/node_modules/*' \
+            -not -path '*/.venv/*' -not -path '*/venv/*' | sort)
+          if [ "${#reqs[@]}" -gt 0 ]; then
+            status=0
+            for f in "${reqs[@]}"; do
+              echo "::group::pip-audit -r $f"
+              pip-audit -r "$f" || status=1
+              echo "::endgroup::"
+            done
+            exit "$status"
+          elif [ -f pyproject.toml ] && grep -q '^\[project\]' pyproject.toml; then
+            pip-audit .
+          else
+            echo "No requirements*.txt or PEP 621 pyproject.toml found — skipping pip-audit."
+            echo "(OSV-Scanner still covers poetry.lock, uv.lock and Pipfile.lock.)"
+          fi
+
+  osv-scanner:
+    name: OSV-Scanner (all ecosystems)
+    runs-on: ubuntu-latest
+    env:
+      OSV_SCANNER_VERSION: v2.8.0
+      # sha256 of osv-scanner_linux_amd64, from the release's osv-scanner_SHA256SUMS
+      OSV_SCANNER_SHA256: 8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install OSV-Scanner (pinned, checksum-verified)
+        shell: bash
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+
+      - name: Scan lockfiles (fail on known vulnerabilities)
+        # Exit code 1 = vulnerabilities found. --allow-no-lockfiles turns
+        # "nothing to scan" (exit 128) into a clean pass.
+        shell: bash
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive --allow-no-lockfiles \
+            --format markdown ./ | tee -a "$GITHUB_STEP_SUMMARY"

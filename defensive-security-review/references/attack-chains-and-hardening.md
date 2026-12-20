@@ -35,9 +35,26 @@ Attacker: one leaked/low-priv credential → reused on another service → pivot
 service; MFA; least-privilege IAM/RBAC; network segmentation so a foothold
 can't reach everything; short-lived tokens.
 
+### Host-header poisoning → password-reset token theft → account takeover
+Attacker: request a reset for the victim with `Host: evil.com` → the emailed
+link carries the victim's token to the attacker's server → attacker sets the
+password.
+**Break any link:** build links from a configured base URL, never `Host`
+(`web-advanced §9`); validate `Host` against an allowlist; single-use,
+short-lived reset tokens; notify the user and require MFA on reset (`§8`).
+
+### CI script injection → pipeline secrets → malicious release (supply chain)
+Attacker: PR title or branch name injected into a `run:` step, or a
+`pull_request_target` job that builds PR code → reads the publish token → ships
+a backdoored release to every downstream user.
+**Break any link:** untrusted values via `env:` only (`cicd §1`); never execute
+PR code with secrets (`§2–§3`); read-only default token and environment-gated
+deploy secrets (`§4`); OIDC trusted publishing instead of stored tokens and
+provenance on releases (`§9`).
+
 **Chain-review question for every finding:** "If this is real, what does it
 *unlock*?" Promote a medium bug to critical when it reaches auth, secrets, RCE,
-or another user's data.
+another user's data, or your release pipeline.
 
 ---
 
@@ -73,9 +90,17 @@ Set these once and many individual bugs stop mattering.
 - Block dotfiles, backups, `.git`, source maps at the web server.
 
 **Dependencies & build**
-- Pin versions, commit lockfiles, scan every build (`npm audit`/`pip-audit`/
-  `govulncheck`/`osv-scanner`); auto-update via Dependabot/Renovate.
-- Pin CI actions by commit SHA; review `postinstall` scripts.
+- Pin versions, commit lockfiles, scan every build (`osv-scanner`, `npm audit`,
+  `pip-audit`, `govulncheck`); auto-update via Dependabot/Renovate.
+- Scoped/internal packages resolve only from your registry (no
+  `--extra-index-url`); review `postinstall` scripts of new dependencies.
+
+**CI/CD** (details in `cicd-and-supply-chain.md`)
+- `permissions: contents: read` by default; secrets only in jobs that need
+  them, deploy secrets behind protected environments; OIDC over stored keys.
+- Actions pinned by commit SHA; untrusted event fields reach scripts only via
+  `env:`; no `pull_request_target` job that runs PR code.
+- `zizmor` and `actionlint` on every workflow change.
 
 **Data & platform**
 - Least-privilege DB/cloud/IAM roles; network segmentation; per-tenant
@@ -93,19 +118,24 @@ secrets in prompts, per-user retrieval scoping, token/cost limits.
 ## Running a full defensive review (repo or PR)
 
 1. **Map the attack surface.** Entry points (routes/handlers/CLI/webhooks/
-   queue consumers), auth model, data stores, external calls, LLM/tool usage,
-   trust boundaries. For a PR, diff the changed handlers and their reachable
-   sinks.
-2. **Static pass.** Run SAST + dependency + secret scanners (see `SKILL.md`).
-   Collect leads; don't trust verdicts.
-3. **Taint pass, per class.** For each class in `web-vulnerabilities.md` (and
-   `ai-llm-threats.md` where models are involved), trace sources → sinks and
-   check the barrier. Use the high-signal greps to catch SAST blind spots.
+   queue consumers, GraphQL and WebSocket endpoints), auth model, data stores,
+   external calls, LLM/tool usage, CI workflows, trust boundaries. For a PR,
+   diff the changed handlers and their reachable sinks.
+2. **Static pass.** Run SAST, dependency, secret, and workflow scanners (see
+   *Detection toolkit* in `SKILL.md`). Collect leads; don't trust verdicts.
+3. **Taint pass, per class.** Work through `web-vulnerabilities.md` and
+   `web-advanced.md` (plus `ai-llm-threats.md` where models are involved and
+   `cicd-and-supply-chain.md` for workflows), tracing sources → sinks and
+   checking the barrier. The greps catch SAST blind spots; logic, race, and
+   authorization classes need you to read the handlers' intent.
 4. **Chain pass.** For every candidate, ask what it unlocks; look for the chains
    above.
 5. **Fix + prove.** Apply the structural fix (safe API > sanitizer), add a
-   regression test that sends the hostile input and asserts the safe outcome.
-6. **Report honestly.** Keep **confirmed / fixed / false-positive / needs-
+   regression test that sends the hostile input and asserts the safe outcome,
+   and run the project's test suite.
+6. **Prevent regressions.** Offer the bundled `assets/security-ci.yml` if the
+   project has no security CI.
+7. **Report honestly.** Keep **confirmed / fixed / false-positive / needs-
    verification** distinct. For each confirmed finding give: class + CWE,
    location (`file:line`), reachable source, impact (and chain), fix, and the
    validating test. Rank by real exploitability, not scanner score.
