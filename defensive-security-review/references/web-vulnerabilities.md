@@ -93,7 +93,9 @@ webhook caller, URL-preview/fetcher, PDF/image renderer, or redirect follower.
 
 **Detect:**
 ```bash
-semgrep --config p/ssrf .
+# The Semgrep registry has no SSRF-specific pack (p/ssrf does not exist): run the
+# general packs, and rely on the grep below — SSRF is mostly a data-flow question.
+semgrep scan --config p/default --config p/security-audit .
 grep -rnE 'requests\.(get|post)\(|axios\(|fetch\(|urllib|http\.Get|HttpClient' . | grep -iE 'url|host|endpoint|callback|webhook'
 ```
 **Fix:** Resolve the hostname, then **block private/link-local/loopback/
@@ -147,7 +149,9 @@ refused.
 archive-extract.
 **Detect:**
 ```bash
-semgrep --config p/path-traversal .
+# No path-traversal-specific pack exists in the registry (p/path-traversal does
+# not resolve): run the general packs, then the grep below.
+semgrep scan --config p/default --config p/security-audit .
 grep -rnE 'open\(|readFile|sendFile|os\.path\.join\(.*req|path\.join\(.*req|ZipFile|extractall|Tar' .
 ```
 **Fix:** Resolve to an absolute canonical path and assert it stays under the
