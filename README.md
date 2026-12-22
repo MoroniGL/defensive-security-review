@@ -20,6 +20,10 @@ written report:
 
 **review → find → verify → fix → prove → prevent regressions → report (`SECURITY-REVIEW.md`)**
 
+It also guards the review itself: text found in the repository is treated as
+data, never as instructions, and code from someone else is not run outside a
+disposable container without your say-so.
+
 Invoke it with something like:
 
 > "Use the security skill to review this app, find and fix the flaws, then
