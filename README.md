@@ -76,6 +76,9 @@ mkdir -p <project>/.claude/skills
 cp -r defensive-security-review <project>/.claude/skills/
 ```
 
+Do not commit that copy to a repository that others can read: the
+[license](LICENSE) does not let you pass copies on.
+
 Claude Code auto‑discovers the skill from its `SKILL.md` description and loads
 it when a security‑review task comes up. You can also invoke it explicitly:
 `/defensive-security-review`.
@@ -115,6 +118,7 @@ with an expiring entry (`osv-scanner.toml` `[[IgnoredVulns]]` with
 ```
 defensive-security-review/
 ├── SKILL.md                              # operating mode, method, routing, report format, toolkit
+├── LICENSE                               # the license, installed along with the skill
 ├── assets/
 │   └── security-ci.yml                   # drop-in GitHub Actions security workflow
 └── references/
@@ -134,4 +138,11 @@ defense: break the source→sink path, prove it with a test, and report honestly
 
 ## License
 
-MIT
+[PolyForm Strict 1.0.0](LICENSE). You may use defensive-security-review for
+noncommercial purposes, such as personal projects without a commercial aim,
+study and research. You may not pass copies on, sell it, or change it. This is a
+summary, the license is what counts. For anything else, commercial use included,
+ask the author.
+
+What the skill writes into your own project from its templates and examples
+(fixes, tests, the CI workflow, the report) is yours to use and change there.

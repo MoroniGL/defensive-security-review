@@ -15,7 +15,7 @@ description: >-
   agency and RAG poisoning. Mirrors how autonomous red-team agents hunt,
   inverted to fix. Prefer it over a diff-only review when the whole app should
   be fixed and reported. Never attacks live systems.
-license: MIT
+license: PolyForm Strict 1.0.0 (see LICENSE)
 metadata:
   version: "2"
 ---

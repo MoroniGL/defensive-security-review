@@ -5,9 +5,9 @@ name: security
 #   - npm audit    high/critical advisories in Node dependencies
 #   - pip-audit    known vulnerabilities in Python requirements
 #   - OSV-Scanner  known vulnerabilities across every lockfile in the repo
-# Each job passes cleanly when there is nothing for it to scan, so this file can
-# be copied as-is into any project's .github/workflows/. Actions are pinned by
-# commit SHA, tool versions are pinned, the OSV-Scanner binary is checksum-
+# Each job passes cleanly when there is nothing for it to scan, so this file
+# works as-is in the .github/workflows/ of your own project. Actions are pinned
+# by commit SHA, tool versions are pinned, the OSV-Scanner binary is checksum-
 # verified, and the token is read-only.
 
 on:
